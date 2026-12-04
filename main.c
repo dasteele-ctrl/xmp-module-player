@@ -15,10 +15,8 @@
 #include <string.h>
 #include <stdint.h>
 #include <limits.h>
-#include <locale.h>
 #include <math.h>
 #include "ffmpeg_audio.h"
-#include "video_window.h"
 #include "adlib_audio.h"
 #include "sid_audio.h"
 #include "uade_audio.h"
@@ -38,7 +36,7 @@ static gboolean on_visualizer_shortcut(GtkWidget *widget, GdkEventKey *event, gp
 #include "zx_audio.h"
 #endif
 
-#define MODULEZ_VERSION "2.0"
+#define MODULEZ_VERSION "2.1"
 #define MODULEZ_RELEASE_REVISION "0"
 #define RELEASES_URL "https://github.com/dasteele-ctrl/xmp-module-player/releases"
 #define CHECK_LINK "<a href=\"check\">Check for a new version</a>"
@@ -51,7 +49,6 @@ typedef enum {
     PLAYBACK_NONE,
     PLAYBACK_MODULE,
     PLAYBACK_FFMPEG,
-    PLAYBACK_VIDEO,
     PLAYBACK_ADLIB,
     PLAYBACK_SID,
     PLAYBACK_MIDI,
@@ -150,7 +147,6 @@ static SDL_Thread *decoder_thread;
 static SDL_atomic_t decoder_stop;
 static FfmpegAudio *ffmpeg_audio;
 static gchar *file_tag_title, *file_tag_artist;
-static VideoWindow *video;
 static AdlibAudio *adlib_audio;
 /* Radio worker owns its FFmpeg context. Shared text is protected by a mutex. */
 static GMutex radio_mutex;
@@ -568,7 +564,6 @@ static int radio_worker(void *unused)
 
 static void stop_ffmpeg_decoder(void)
 {
-    g_clear_pointer(&video, video_close);
     if (audio_device) close_pattern_preview();
     pattern_choices_dirty = TRUE;
     /* Stop shared PCM playback before joining and freeing any renderer. */
@@ -883,6 +878,35 @@ static void audio_callback(void *userdata, Uint8 *stream, int len)
     }
 }
 
+static int last_audible_volume = 100;
+
+static void update_mute_button(GtkAdjustment *level, GtkButton *button)
+{
+    int volume = (int)gtk_adjustment_get_value(level);
+    if (volume > 0)
+        last_audible_volume = volume;
+    const char *label = volume > 0 ? "Mute" : "Unmute";
+    if (g_strcmp0(gtk_button_get_label(button), label))
+        gtk_button_set_label(button, label);
+}
+
+static void toggle_mute(GtkButton *button, GtkAdjustment *level)
+{
+    (void)button;
+    gtk_adjustment_set_value(level, gtk_adjustment_get_value(level) > 0
+                                   ? 0 : last_audible_volume);
+}
+
+static GtkWidget *player_mute_button_new(GtkRange *volume)
+{
+    GtkAdjustment *level = gtk_range_get_adjustment(volume);
+    GtkWidget *button = gtk_button_new();
+    g_signal_connect_object(level, "value-changed", G_CALLBACK(update_mute_button), button, 0);
+    g_signal_connect_object(button, "clicked", G_CALLBACK(toggle_mute), level, 0);
+    update_mute_button(level, GTK_BUTTON(button));
+    return button;
+}
+
 static void on_volume_changed(GtkRange *range, gpointer user_data)
 {
     (void)user_data;
@@ -890,7 +914,6 @@ static void on_volume_changed(GtkRange *range, gpointer user_data)
     if (audio_device) SDL_LockAudioDevice(audio_device);
     master_volume = volume;
     if (audio_device) SDL_UnlockAudioDevice(audio_device);
-    if (video) video_volume(video, volume);
 }
 
 static void update_play_button(void)
@@ -1238,35 +1261,10 @@ static int open_file_audio(const char *filename)
 
     SDL_UnlockAudioDevice(audio_device);
 
-    int has_video = 0;
     if (adlib_is_path(filename) || adlib_is_fm_s3m(filename))
         adlib_audio = adlib_audio_open(filename);
     if (!adlib_audio)
-        ffmpeg_audio = ffmpeg_open_playback(filename, &has_video, error_text, sizeof(error_text));
-    if (has_video) {
-        GError *error = NULL;
-        video = video_open(GTK_WINDOW(window), filename, master_volume, &error);
-        if (!video) {
-            set_status(error->message);
-            g_error_free(error);
-            update_play_button();
-            return 0;
-        }
-        video_add_controls(video, GTK_BUTTON(play_button), GTK_BUTTON(stop_button),
-                           GTK_RANGE(seek_scale), GTK_RANGE(volume_scale));
-        playback_mode = PLAYBACK_VIDEO;
-        g_strlcpy(current_file, filename, sizeof(current_file));
-        g_autofree char *name = g_filename_display_basename(filename);
-        gtk_label_set_text(GTK_LABEL(title_label), name);
-        gtk_label_set_text(GTK_LABEL(format_label), "Video");
-        gtk_label_set_text(GTK_LABEL(channels_label), "");
-        gtk_label_set_text(GTK_LABEL(details_label), filename);
-        gtk_label_set_text(GTK_LABEL(time_label), "00:00");
-        gtk_widget_set_sensitive(seek_scale, FALSE);
-        update_play_button();
-        return 1;
-    }
-
+        ffmpeg_audio = ffmpeg_audio_open(filename, error_text, sizeof(error_text));
     if (!ffmpeg_audio && !adlib_audio) {
         set_status(error_text[0] ? error_text : "Unsupported audio file.");
         gtk_label_set_text(GTK_LABEL(title_label), "Unable to open audio");
@@ -3376,6 +3374,30 @@ typedef struct {
     GCancellable *cancel;
 } UrlDownload;
 
+static const char *const soundtrack_extensions[] = {
+    "mp4", "m4v", "mkv", "avi", "mov", "webm", "mpeg", "mpg", "ogv",
+    "wmv", "asf", "flv", "vob", "ts", "mts", "m2ts", "3gp"
+};
+
+static gboolean soundtrack_filename(const char *path)
+{
+    const char *dot = strrchr(path, '.');
+    for (guint i = 0; dot && i < G_N_ELEMENTS(soundtrack_extensions); ++i)
+        if (!g_ascii_strcasecmp(dot + 1, soundtrack_extensions[i])) return TRUE;
+    return FALSE;
+}
+
+static void add_soundtrack_patterns(GtkFileFilter *filter)
+{
+    for (guint i = 0; i < G_N_ELEMENTS(soundtrack_extensions); ++i) {
+        GString *pattern = g_string_new("*.");
+        for (const char *p = soundtrack_extensions[i]; *p; ++p)
+            g_string_append_printf(pattern, "[%c%c]", *p, g_ascii_toupper(*p));
+        gtk_file_filter_add_pattern(filter, pattern->str);
+        g_string_free(pattern, TRUE);
+    }
+}
+
 static gboolean playlist_is_audio_filename(const gchar *filename);
 
 static void url_download_free(gpointer data)
@@ -3766,7 +3788,7 @@ static void on_open(GtkButton *button, gpointer data)
     restore_last_folder(dialog);
 
     GtkFileFilter *filter = gtk_file_filter_new();
-    gtk_file_filter_set_name(filter, "Audio, video and tracker files");
+    gtk_file_filter_set_name(filter, "Music and soundtracks");
 
     const char *patterns[] = {
         "*.mod", "*.MOD", "*.xm", "*.XM", "*.it", "*.IT",
@@ -3776,8 +3798,8 @@ static void on_open(GtkButton *button, gpointer data)
         "*.rsid", "*.RSID", "*.psid", "*.PSID",
         "*.mp3", "*.MP3", "*.wav", "*.WAV", "*.m4a", "*.M4A",
         "*.aac", "*.AAC", "*.ogg", "*.OGG", "*.oga", "*.OGA", "*.opus", "*.OPUS",
-        "*.flac", "*.FLAC", "*.webm", "*.WEBM", "*.mka", "*.MKA",
-        "*.aiff", "*.aif", "*.wma", "*.mp4", "*.MP4",
+        "*.flac", "*.FLAC", "*.weba", "*.WEBA", "*.mka", "*.MKA",
+        "*.aiff", "*.aif", "*.wma",
         "*.pt3", "*.PT3", "*.pt2", "*.PT2", "*.ay", "*.AY",
         "*.vtx", "*.VTX", "*.ym", "*.YM", "*.stc", "*.STC",
         "*.spc", "*.SPC", "*.s98", "*.S98", "*.sap", "*.SAP", "*.emul", "*.EMUL",
@@ -3786,8 +3808,8 @@ static void on_open(GtkButton *button, gpointer data)
 
     for (size_t i = 0; i < sizeof(patterns) / sizeof(patterns[0]); i++)
         gtk_file_filter_add_pattern(filter, patterns[i]);
+    add_soundtrack_patterns(filter);
 
-    video_add_patterns(filter);
 #ifdef ENABLE_RMF
     gtk_file_filter_add_pattern(filter, "*.rmf");
     gtk_file_filter_add_pattern(filter, "*.RMF");
@@ -4246,20 +4268,6 @@ static void on_play(GtkButton *button, gpointer data)
         return;
     }
 
-    if (playback_mode == PLAYBACK_VIDEO) {
-        if (!video) {
-            char filename[sizeof(current_file)];
-            g_strlcpy(filename, current_file, sizeof(filename));
-            if (!open_file_audio(filename) || !video) return;
-        }
-        playing = !playing;
-        stopped = audio_ended = 0;
-        video_pause(video, !playing);
-        set_status(playing ? "Playing video" : "Paused");
-        update_play_button();
-        return;
-    }
-
     if (file_audio_mode() &&
         (stopped || audio_ended || (!ffmpeg_audio && !adlib_audio))) {
         char filename[sizeof(current_file)];
@@ -4384,7 +4392,7 @@ static void on_stop(GtkButton *button, gpointer data)
         xmp_stop_module(ctx);
         SDL_UnlockAudioDevice(audio_device);
     } else if (playback_mode == PLAYBACK_RADIO ||
-               playback_mode == PLAYBACK_VIDEO || file_audio_mode() ||
+               file_audio_mode() ||
                playback_mode == PLAYBACK_ZX ||
                playback_mode == PLAYBACK_UADE) {
         stop_ffmpeg_decoder();
@@ -4435,11 +4443,6 @@ static void on_seek(GtkRange *range, gpointer data)
 
     close_pattern_preview();
     int ms = (int)gtk_range_get_value(range);
-    if (playback_mode == PLAYBACK_VIDEO) {
-        if (video) video_seek(video, ms / 1000.0);
-        return;
-    }
-
     if (playback_mode == PLAYBACK_UADE) {
         /* Stop destroys the state. Reopen it before queueing a seek. */
         if (!uade_audio || SDL_AtomicGet(&ffmpeg_decode_error)) {
@@ -5020,7 +5023,7 @@ static void play_playlist_file(const char *filename)
     if (!filename || !*filename)
         return;
 
-    if (video_filename(filename)) {
+    if (soundtrack_filename(filename)) {
         zx_cancel_pending();
         zx_remove_active();
         if (open_file_audio(filename)) on_play(NULL, NULL);
@@ -5126,12 +5129,7 @@ static void on_playlist_load_m3u(GtkButton *button, gpointer data)
                 : g_build_filename(directory, line, NULL);
         }
 
-        char *base = g_path_get_basename(path);
-        GtkTreeIter iter;
-        gtk_list_store_append(playlist_store, &iter);
-        gtk_list_store_set(playlist_store, &iter,
-                           0, base, 1, path, -1);
-        g_free(base);
+        append_playlist_path(path);
         g_free(path);
     }
 
@@ -5219,7 +5217,7 @@ static void on_playlist_add(GtkButton *button, gpointer data)
     gtk_file_chooser_set_select_multiple(GTK_FILE_CHOOSER(dialog), TRUE);
 
     GtkFileFilter *filter = gtk_file_filter_new();
-    gtk_file_filter_set_name(filter, "Audio, video and tracker files");
+    gtk_file_filter_set_name(filter, "Music and soundtracks");
 
     const char *patterns[] = {
         "*.mod", "*.MOD", "*.xm", "*.XM", "*.it", "*.IT",
@@ -5229,8 +5227,8 @@ static void on_playlist_add(GtkButton *button, gpointer data)
         "*.rsid", "*.RSID", "*.psid", "*.PSID",
         "*.mp3", "*.MP3", "*.wav", "*.WAV", "*.m4a", "*.M4A",
         "*.aac", "*.AAC", "*.ogg", "*.OGG", "*.oga", "*.OGA", "*.opus", "*.OPUS",
-        "*.flac", "*.FLAC", "*.webm", "*.WEBM", "*.mka", "*.MKA",
-        "*.aiff", "*.aif", "*.wma", "*.mp4", "*.MP4",
+        "*.flac", "*.FLAC", "*.weba", "*.WEBA", "*.mka", "*.MKA",
+        "*.aiff", "*.aif", "*.wma",
         "*.pt3", "*.PT3", "*.pt2", "*.PT2", "*.ay", "*.AY",
         "*.vtx", "*.VTX", "*.ym", "*.YM", "*.stc", "*.STC",
         "*.spc", "*.SPC", "*.s98", "*.S98", "*.sap", "*.SAP", "*.emul", "*.EMUL",
@@ -5239,8 +5237,8 @@ static void on_playlist_add(GtkButton *button, gpointer data)
 
     for (size_t i = 0; i < sizeof(patterns) / sizeof(patterns[0]); i++)
         gtk_file_filter_add_pattern(filter, patterns[i]);
+    add_soundtrack_patterns(filter);
 
-    video_add_patterns(filter);
 #ifdef ENABLE_RMF
     gtk_file_filter_add_pattern(filter, "*.rmf");
     gtk_file_filter_add_pattern(filter, "*.RMF");
@@ -5260,14 +5258,7 @@ static void on_playlist_add(GtkButton *button, gpointer data)
             gtk_file_chooser_get_filenames(GTK_FILE_CHOOSER(dialog));
 
         for (GSList *item = files; item; item = item->next) {
-            char *filename = item->data;
-            char *base = g_path_get_basename(filename);
-            GtkTreeIter iter;
-
-            gtk_list_store_append(playlist_store, &iter);
-            gtk_list_store_set(playlist_store, &iter,
-                               0, base, 1, filename, -1);
-            g_free(base);
+            append_playlist_path(item->data);
         }
 
         g_slist_free_full(files, g_free);
@@ -5283,13 +5274,14 @@ static gboolean playlist_is_audio_filename(const gchar *filename)
         ".mod", ".musx", ".xm", ".it", ".mid", ".midi", ".kar",
         ".s3m", ".mptm", ".mtm", ".669", ".amf", ".med",
         ".okt", ".ult", ".sid", ".rsid", ".psid", ".mp3", ".wav", ".m4a",
-        ".aac", ".ogg", ".oga", ".opus", ".flac", ".webm",
-        ".mka", ".aiff", ".aif", ".wma", ".mp4", ".pt3",
+        ".aac", ".ogg", ".oga", ".opus", ".flac", ".weba",
+        ".mka", ".aiff", ".aif", ".wma", ".pt3",
         ".pt2", ".ay", ".vtx", ".ym", ".stc", ".sqt",
         ".psg", ".asc"
     };
 
-    if (video_filename(filename) || helper_music_path(filename) || adlib_is_path(filename) || uade_is_music_name(filename))
+    if (soundtrack_filename(filename)) return TRUE;
+    if (helper_music_path(filename) || adlib_is_path(filename) || uade_is_music_name(filename))
         return TRUE;
     const gchar *dot = strrchr(filename, '.');
     if (!dot)
@@ -6205,33 +6197,6 @@ static gboolean update_display(gpointer data)
     int is_playing;
     int current;
     int total;
-
-    if (playback_mode == PLAYBACK_VIDEO) {
-        if (!video) return G_SOURCE_CONTINUE;
-        double seconds = 0, duration = 0;
-        const char *error = NULL;
-        if (video_position(video, &seconds, &duration, &error)) {
-            playing = 0;
-            audio_ended = 1;
-            g_clear_pointer(&video, video_close);
-            if (error) set_status(error);
-            else if (playlist_advance()) return G_SOURCE_CONTINUE;
-            else set_status("Playback finished");
-            update_play_button();
-        } else {
-            int pos = (int)seconds, length = (int)duration;
-            char label[64];
-            g_snprintf(label, sizeof(label), "%02d:%02d / %02d:%02d",
-                       pos / 60, pos % 60, length / 60, length % 60);
-            gtk_label_set_text(GTK_LABEL(time_label), label);
-            updating_seek = 1;
-            gtk_range_set_range(GTK_RANGE(seek_scale), 0, MAX(1, duration * 1000));
-            gtk_range_set_value(GTK_RANGE(seek_scale), seconds * 1000);
-            updating_seek = 0;
-            gtk_widget_set_sensitive(seek_scale, duration > 0);
-        }
-        return G_SOURCE_CONTINUE;
-    }
 
     if (playback_mode == PLAYBACK_RADIO) {
         SDL_LockAudioDevice(audio_device);
@@ -9475,8 +9440,6 @@ int main(int argc, char **argv)
     signal(SIGPIPE, SIG_IGN);
     g_set_application_name("Modulez Player");
     gtk_init(&argc, &argv);
-    /* GTK adopts the desktop locale. libmpv requires C numeric formatting. */
-    setlocale(LC_NUMERIC, "C");
 
     GApplication *app = g_application_new("org.modulez.Player.RemotePreview",
                                           G_APPLICATION_HANDLES_COMMAND_LINE);

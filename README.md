@@ -1,6 +1,10 @@
-# Modulez Player 2.0
+# Modulez Player 2.1
 
 Pair **Modulez Remote 2.0** on Android with the Linux player to control music, playlists, radio, volume and visualizers from your phone. Audio plays on the computer. See the [pairing and build guide](remote/README.md).
+
+Local video files can play as audio-only soundtracks using the normal music controls.
+
+Set `MODULEZ_IMPORT_TRACE=1` when starting the player to log Android folder-import progress. Modulez Remote 2.0 remains compatible.
 
 ## Earlier releases
 
@@ -31,17 +35,11 @@ Version 1.5 introduced the Modulez Player name and icon.
 **In memory of modulez.org (2000-2013)**  
 [http://misc.yero.org/modulez/](http://misc.yero.org/modulez/)
 
-A native Linux music and video player built with **GTK3 and SDL2**, with playback powered by **libxmp, UADE, AdPlug, ZXTune, libsidplayfp, FluidSynth, and FFmpeg**.
+A native Linux music player built with **GTK3 and SDL2**, with playback powered by **libxmp, UADE, AdPlug, ZXTune, libsidplayfp, FluidSynth, and FFmpeg**.
 
 Modulez Player brings classic tracker music and regular audio playback to the Linux desktop, with a graphical interface, real-time audio visualization, and detailed module and sample information.
 
-![Modulez Player 1.8.5 playing Some Chords with a mixed audio and video playlist](modulez-player-1.8.5.png)
-
-## Local video playback (new in 1.8.5)
-
-Open a local video or add it to a playlist alongside music. The video window uses the active Modulez theme. On X11 it docks to the right of the player when there is room. Drag its title bar away to detach it, or drag its upper-left corner back to the player’s upper-right corner to snap it into place. On Wayland the compositor controls window placement.
-
-The video window shares play/pause, stop, seek, and volume with the main player. Double-click the picture or press F11 to toggle fullscreen. Escape returns to the window. With the video window focused, Space pauses or resumes playback and the left and right arrows seek five seconds backward or forward. In fullscreen, the toolbar fades after five seconds of inactivity and reappears when you move the pointer. Video playback uses libmpv for synchronized sound and picture. Video audio bypasses the Modulez equalizer and visualizer. Source builds on Linux Mint 22 need the additional package `libmpv-dev`.
+![Modulez Player music browser](modulez-player-1.8.0.png)
 
 ## Features
 
@@ -51,7 +49,6 @@ See the [1.8.2 release notes](RELEASE_NOTES_1.8.2.md) for batch export settings 
 
 See the [1.8.1 release notes](RELEASE_NOTES_1.8.1.md) for details about Browse Music.
 
-- **Integrated video player** — local video playback, dockable video window, fullscreen viewing, and shared playback controls
 - **Live internet radio** — ten curated retro/demoscene stations, worldwide Radio Browser search, favorites and custom streams
 - **Automatic radio reconnection** — increasing retry delays and automatic playback recovery
 - **Modern interface** — collapsible navigation sidebar, rounded windows and themed dialogs, and responsive visualizer controls
