@@ -1,13 +1,19 @@
-# Modulez Player 2.1
+# Modulez Player 2.2
 
-Modulez Player 2.1 refocuses on music and removes the dedicated video window. Open a video file to listen to its soundtrack with the usual playback, volume and mute controls.
+## What's new in 2.2
+
+The Linux AppImage now includes **Cream of the Crop**, a collection of **9,795 MilkDrop presets in 184 folders**. The presets work offline.
+
+Open **Visualizer**, set **Engine** to **projectM / MilkDrop**, then choose a **Collection** folder and a **Preset**. Select **Starter and imported presets** to return to your own library. The desktop update works with **Modulez Remote 2.1** on Android.
+
+Version 2.1 refocused on music and removed the dedicated video window. Open a video file to listen to its soundtrack with the usual playback, volume and mute controls.
 
 Control Modulez Player from your Android phone over your home network. Browse music, manage the playlist, and adjust playback while the audio plays on your Linux computer.
 
 Control the visualizer from your Android phone. Choose a Wavescope mode or color, switch projectM presets, or tap Enter fullscreen to fill the Linux display. Tap Exit fullscreen on the phone to return to the player window.
 
-- [Download the Modulez Player 2.1 source archive](./Modulez-Player-2.1-source.tar.gz)
-- [Modulez Player 2.1 for Linux x86_64 (AppImage)](https://github.com/dasteele-ctrl/xmp-module-player/releases/download/v2.1/Modulez-Player-v2.1-x86_64.AppImage)
+- [Download the Modulez Player 2.2 source archive](https://github.com/dasteele-ctrl/xmp-module-player/releases/download/v2.2/Modulez-Player-2.2-source.tar.gz)
+- [Modulez Player 2.2 for Linux x86_64 (AppImage)](https://github.com/dasteele-ctrl/xmp-module-player/releases/download/v2.2/Modulez-Player-v2.2-x86_64.AppImage)
 - [Modulez Remote 2.1 for Android 7 or later (APK)](https://github.com/dasteele-ctrl/xmp-module-player/releases/download/v2.1/Modulez-Remote-2.1.apk)
 
 ## Pair your Android remote
@@ -207,17 +213,17 @@ license notices and source references are included with the visualization assets
 
 ## Download
 
-Get the [2.1 source archive](./Modulez-Player-2.1-source.tar.gz) to build the music-focused desktop player. Get the Linux AppImage and Android APK from the [Modulez Player 2.1 release](https://github.com/dasteele-ctrl/xmp-module-player/releases/tag/v2.1).
+Get the [2.2 source archive](https://github.com/dasteele-ctrl/xmp-module-player/releases/download/v2.2/Modulez-Player-2.2-source.tar.gz) to build the music-focused desktop player. Get the Linux AppImage from the [Modulez Player 2.2 release](https://github.com/dasteele-ctrl/xmp-module-player/releases/tag/v2.2).
 
 ### Running the AppImage
 
-1. Download the versioned `Modulez-Player-v2.1-x86_64.AppImage` file from Release v2.1.
+1. Download the versioned `Modulez-Player-v2.2-x86_64.AppImage` file from Release v2.2.
 2. Open a terminal in the download folder.
 3. Make it executable and launch it:
 
    ```bash
-   chmod +x Modulez-Player-v2.1-x86_64.AppImage
-   ./Modulez-Player-v2.1-x86_64.AppImage
+   chmod +x Modulez-Player-v2.2-x86_64.AppImage
+   ./Modulez-Player-v2.2-x86_64.AppImage
    ```
 
 ### Running on Windows with WSL
@@ -465,7 +471,7 @@ in the distributed AppImage.
 
 ## Project Status
 
-**Current desktop source version: 2.1 · Android remote: 2.1**
+**Current desktop source version: 2.2 · Android remote: 2.1**
 
 Version 1.6 adds Wavescope/projectM visualizations, saved `.milk` preset importing,
 right-click preset navigation, preset-collection links, compact tab labels and
