@@ -5,10 +5,24 @@ typedef struct {
     GDir *dir;
     gchar *current;
     guint index, added, skipped;
-    gboolean appending;
+    gboolean appending, trace;
+    gint64 last_trace;
 } FolderImport;
 static guint import_source;
 static gchar *import_status;
+
+static gboolean music_trace_enabled(void)
+{
+    return g_strcmp0(g_getenv("MODULEZ_IMPORT_TRACE"), "1") == 0;
+}
+
+static void import_trace(FolderImport *job, const char *stage)
+{
+    if (!job->trace) return;
+    job->last_trace = g_get_monotonic_time();
+    g_message("music-import %s: found=%u queued=%u skipped=%u pending_dirs=%u",
+              stage, job->files->len, job->added, job->skipped, job->pending->len);
+}
 
 static void import_free(gpointer data)
 {
@@ -36,6 +50,7 @@ static gboolean import_step(gpointer data)
             if (job->index==job->files->len) {
                 g_free(import_status);
                 import_status=g_strdup_printf("Added %u tracks · %u unreadable or changed",job->added,job->skipped);
+                import_trace(job, "finished");
                 return G_SOURCE_REMOVE;
             }
             const char *path=g_ptr_array_index(job->files,job->index++);
@@ -46,8 +61,10 @@ static gboolean import_step(gpointer data)
             ++job->added;
         } else if (!job->dir) {
             if (!job->pending->len) {
+                import_trace(job, "sorting");
                 g_ptr_array_sort(job->files,playlist_compare_paths);
                 job->appending=TRUE;
+                import_trace(job, "queueing");
                 continue;
             }
             g_free(job->current);
@@ -65,6 +82,8 @@ static gboolean import_step(gpointer data)
             else if (S_ISREG(st.st_mode) && playlist_is_audio_filename(name)) g_ptr_array_add(job->files,g_steal_pointer(&path));
         }
     } while (g_get_monotonic_time()<deadline);
+    if (job->trace && g_get_monotonic_time() - job->last_trace >= G_TIME_SPAN_SECOND)
+        import_trace(job, job->appending ? "queueing" : "scanning");
     g_free(import_status);
     import_status=job->appending ? g_strdup_printf("Adding tracks · %u of %u",job->added,job->files->len) :
                                   g_strdup_printf("Scanning folder · %u tracks found",job->files->len);
@@ -81,6 +100,8 @@ static void start_folder_import(SoupServerMessage *msg,const char *path)
     g_ptr_array_add(job->pending,g_strdup(path));
     g_free(import_status);
     import_status=g_strdup("Scanning folder…");
+    job->trace = music_trace_enabled();
+    import_trace(job, "scanning");
     import_source=g_idle_add_full(G_PRIORITY_DEFAULT_IDLE,import_step,job,import_free);
     soup_server_message_set_status(msg,204,NULL);
 }

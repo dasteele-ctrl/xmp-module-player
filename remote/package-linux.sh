@@ -4,7 +4,7 @@
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 base=$(realpath "${1:?Supply the v1.8.8 x86_64 AppImage}")
-output=$(realpath -m "${2:-Modulez-Player-v2.0-x86_64.AppImage}")
+output=$(realpath -m "${2:-Modulez-Player-v2.1-x86_64.AppImage}")
 plugin=${GIO_TLS_PLUGIN:-/usr/lib/x86_64-linux-gnu/gio/modules/libgiognutls.so}
 notice=${GIO_TLS_NOTICE:-/usr/share/doc/glib-networking/copyright}
 tmp=$(mktemp -d)
@@ -20,7 +20,7 @@ desktop=modulez-remote-preview.desktop
 mv "$app/usr/share/applications/modulez-player.desktop" "$app/usr/share/applications/$desktop"
 sed -i -e 's/^Name=.*/Name=Modulez Player/' \
     -e 's/^X-AppImage-Name=.*/X-AppImage-Name=Modulez Player/' \
-    -e 's/^X-AppImage-Version=.*/X-AppImage-Version=2.0/' "$app/usr/share/applications/$desktop"
+    -e 's/^X-AppImage-Version=.*/X-AppImage-Version=2.1/' "$app/usr/share/applications/$desktop"
 rm "$app/modulez-player.desktop"
 ln -s "usr/share/applications/$desktop" "$app/$desktop"
 head -c "$("$base" --appimage-offset)" "$base" > runtime

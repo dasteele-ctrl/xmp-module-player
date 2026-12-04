@@ -67,6 +67,9 @@ static void remote_music(SoupServerMessage *msg,GHashTable *query,gboolean add,g
     if (offset_text && !g_ascii_string_to_unsigned(offset_text,10,0,G_MAXUINT,&offset,NULL)) {
         soup_server_message_set_status(msg,400,NULL); return;
     }
+    gboolean trace = music_trace_enabled();
+    if (trace)
+        g_message("music-import request: %s", whole_folder ? "add folder" : add ? "add track" : "browse");
     gboolean more=FALSE;
     load_shared_music();
     g_autoptr(JsonArray) rows=json_array_new();
@@ -93,6 +96,7 @@ static void remote_music(SoupServerMessage *msg,GHashTable *query,gboolean add,g
             }
             GtkTreeIter iter;
             gtk_list_store_insert_with_values(playlist_store,&iter,-1,0,name,1,path,-1);
+            if (trace) g_message("music-import single track queued");
             soup_server_message_set_status(msg,204,NULL); return;
         }
         g_autoptr(GDir) dir=g_dir_open(path,0,NULL);
@@ -127,4 +131,5 @@ static void remote_music(SoupServerMessage *msg,GHashTable *query,gboolean add,g
     JsonNode *node=json_node_new(JSON_NODE_OBJECT);
     json_node_take_object(node,result);
     remote_json(msg,node);
+    if (trace) g_message("music-import browse response ready");
 }
