@@ -1,4 +1,4 @@
-# Modulez Remote 2.0
+# Modulez Remote 2.1
 
 This branch starts at tag `v1.8.8`. The Android app sends playback commands over HTTPS to the desktop player. Decoding and audio output run on the Linux computer.
 
@@ -15,7 +15,7 @@ The listener starts on the address you select, on TCP port 48788. Pairing codes 
 
 Build the Linux player with the repository’s normal `make` command and its v1.8.8 development dependencies. To package it with the matching release runtime, run `remote/package-linux.sh /path/to/Modulez-Player-v1.8.8-x86_64.AppImage` on a compatible x86_64 Mint build host with squashfs-tools, binutils, Python 3 and glib-networking installed. The 2.0 package retains the preview’s GApplication ID and player configuration directory. Its AppImage omits release update metadata.
 
-With JDK 17 or later, Android SDK Platform 35, and Android Build Tools 35.0.0, set `ANDROID_HOME` and run `remote/android/build.sh`. The resulting test APK and local test keystore appear under `remote/android/build/`. Set PREVIEW_KEYSTORE to the existing signing keystore to build an APK that upgrades the previous installation. The distributed 2.0 APK uses the Preview 9 signer. Tap **About** on the pairing or Now Playing screen to see the installed version.
+With JDK 17 or later, Android SDK Platform 35, and Android Build Tools 35.0.0, set `ANDROID_HOME` and run `remote/android/build.sh`. The resulting test APK and local test keystore appear under `remote/android/build/`. Set PREVIEW_KEYSTORE to the existing signing keystore to build an APK that upgrades the previous installation. The distributed 2.1 APK uses the same signer as the distributed 2.0 APK and can update it in place. Tap **About** on the pairing or Now Playing screen to see the installed version.
 
 ### Preview 2
 

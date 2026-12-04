@@ -1,6 +1,6 @@
 # Modulez Player 2.1
 
-Pair **Modulez Remote 2.0** on Android with the Linux player to control music, playlists, radio, volume and visualizers from your phone. Audio plays on the computer. See the [pairing and build guide](remote/README.md).
+Pair **Modulez Remote 2.1** on Android with the Linux player to control music, playlists, radio, volume and visualizers from your phone. Audio plays on the computer. See the [pairing and build guide](remote/README.md).
 
 Local video files can play as audio-only soundtracks using the normal music controls.
 
@@ -185,26 +185,19 @@ license notices and source references are included with the visualization assets
 
 ## Download
 
-**[Download the latest Modulez Player for Linux x86_64](https://github.com/dasteele-ctrl/xmp-module-player/releases/latest)**
+- [Modulez Player 2.1 for Linux x86_64 (AppImage)](https://github.com/dasteele-ctrl/xmp-module-player/releases/download/v2.1/Modulez-Player-v2.1-x86_64.AppImage)
+- [Modulez Remote 2.1 for Android 7 or later (APK)](https://github.com/dasteele-ctrl/xmp-module-player/releases/download/v2.1/Modulez-Remote-2.1.apk)
 
-[Latest release notes and downloads](https://github.com/dasteele-ctrl/xmp-module-player/releases/latest).
-
-For a first install or an upgrade from 1.7.4 or earlier, download the AppImage.
-The built-in updater uses the matching `.AppImage.zsync` file automatically for future updates.
-
-The AppImage includes the application launcher icon.
-See [all releases](../../releases) for earlier versions.
+For this release, download the AppImage directly. The Android APK can be installed over the published 2.0 APK.
 
 ### Running the AppImage
 
-1. Download the versioned `Modulez-Player-v1.8.6-x86_64.AppImage` file from Release v1.8.6.
-2. Open a terminal in the download folder.
-3. Make it executable and launch it:
+In the download folder:
 
-   ```bash
-   chmod +x Modulez-Player-v1.8.6-x86_64.AppImage
-   ./Modulez-Player-v1.8.6-x86_64.AppImage
-   ```
+```bash
+chmod +x Modulez-Player-v2.1-x86_64.AppImage
+./Modulez-Player-v2.1-x86_64.AppImage
+```
 
 ### Running on Windows with WSL
 
