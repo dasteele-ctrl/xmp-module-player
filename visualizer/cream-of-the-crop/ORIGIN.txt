@@ -1,0 +1,3 @@
+Cream of the Crop upstream: https://github.com/projectM-visualizer/presets-cream-of-the-crop
+Revision: 0180df21f5e0bd39b9060cc5de420ed2f1f9e509
+Compiled presets are grouped by their original folder. See LICENSE.md and README.md for upstream attribution and notices.
