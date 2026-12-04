@@ -1,4 +1,6 @@
-# Modulez Player 2.1
+# Modulez Player 2.2
+
+In **Visualizer → Engine → projectM / MilkDrop**, choose a **Collection** folder, then a **Preset**. The Linux player includes all 9,795 Cream of the Crop presets for offline use. Choose **Starter and imported presets** to return to your personal library.
 
 Pair **Modulez Remote 2.1** on Android with the Linux player to control music, playlists, radio, volume and visualizers from your phone. Audio plays on the computer. See the [pairing and build guide](remote/README.md).
 
