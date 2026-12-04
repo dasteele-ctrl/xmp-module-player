@@ -7,8 +7,8 @@ Control Modulez Player from your Android phone over your home network. Browse mu
 Control the visualizer from your Android phone. Choose a Wavescope mode or color, switch projectM presets, or tap Enter fullscreen to fill the Linux display. Tap Exit fullscreen on the phone to return to the player window.
 
 - [Download the Modulez Player 2.1 source archive](./Modulez-Player-2.1-source.tar.gz)
-- [Previous desktop release · Modulez Player 2.0 for Linux x86_64 (AppImage)](https://github.com/dasteele-ctrl/xmp-module-player/releases/download/v2.0/Modulez-Player-v2.0-x86_64.AppImage)
-- [Modulez Remote 2.0 for Android 7 or later (APK)](https://github.com/dasteele-ctrl/xmp-module-player/releases/download/v2.0/Modulez-Remote-2.0.apk)
+- [Modulez Player 2.1 for Linux x86_64 (AppImage)](https://github.com/dasteele-ctrl/xmp-module-player/releases/download/v2.1/Modulez-Player-v2.1-x86_64.AppImage)
+- [Modulez Remote 2.1 for Android 7 or later (APK)](https://github.com/dasteele-ctrl/xmp-module-player/releases/download/v2.1/Modulez-Remote-2.1.apk)
 
 ## Pair your Android remote
 
@@ -207,17 +207,17 @@ license notices and source references are included with the visualization assets
 
 ## Download
 
-Get the [2.1 source archive](./Modulez-Player-2.1-source.tar.gz) to build the music-focused desktop player. Get the previous Linux AppImage and compatible Android APK from the [Modulez Player 2.0 release](https://github.com/dasteele-ctrl/xmp-module-player/releases/tag/v2.0).
+Get the [2.1 source archive](./Modulez-Player-2.1-source.tar.gz) to build the music-focused desktop player. Get the Linux AppImage and Android APK from the [Modulez Player 2.1 release](https://github.com/dasteele-ctrl/xmp-module-player/releases/tag/v2.1).
 
 ### Running the AppImage
 
-1. Download the versioned `Modulez-Player-v2.0-x86_64.AppImage` file from Release v2.0.
+1. Download the versioned `Modulez-Player-v2.1-x86_64.AppImage` file from Release v2.1.
 2. Open a terminal in the download folder.
 3. Make it executable and launch it:
 
    ```bash
-   chmod +x Modulez-Player-v2.0-x86_64.AppImage
-   ./Modulez-Player-v2.0-x86_64.AppImage
+   chmod +x Modulez-Player-v2.1-x86_64.AppImage
+   ./Modulez-Player-v2.1-x86_64.AppImage
    ```
 
 ### Running on Windows with WSL
@@ -465,7 +465,7 @@ in the distributed AppImage.
 
 ## Project Status
 
-**Current desktop source version: 2.1 · Android remote: 2.0**
+**Current desktop source version: 2.1 · Android remote: 2.1**
 
 Version 1.6 adds Wavescope/projectM visualizations, saved `.milk` preset importing,
 right-click preset navigation, preset-collection links, compact tab labels and
