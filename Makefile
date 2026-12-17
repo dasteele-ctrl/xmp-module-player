@@ -207,3 +207,9 @@ LDLIBS += -larchive
 main_export.o main_zx_native.o main.o: headspace_browser.h
 main_export.o main_zx_native.o main.o: remote/player.inc remote/network.inc remote/music.inc remote/folder-import.inc remote/qr/qrcodegen.h
 remote/qr/qrcodegen.o: remote/qr/qrcodegen.c remote/qr/qrcodegen.h
+
+# Remote audio streaming dependencies.
+main_export.o main_zx_native.o main.o: remote/audio-buffer.inc remote/audio-stream.inc
+
+# Modulez TV automatic pairing
+main_export.o main_zx_native.o main.o: remote/tv-pairing.inc

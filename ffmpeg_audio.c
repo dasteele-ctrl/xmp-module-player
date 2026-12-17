@@ -46,6 +46,36 @@ const char *ffmpeg_audio_tag(const FfmpegAudio *audio, const char *key)
     return tag ? tag->value : NULL;
 }
 
+
+const uint8_t *ffmpeg_audio_cover(const FfmpegAudio *audio,
+                                  unsigned long *size)
+{
+    if (size)
+        *size = 0;
+
+    if (!audio || !audio->format || audio->live_stream)
+        return NULL;
+
+    for (unsigned int i = 0; i < audio->format->nb_streams; ++i) {
+        const AVStream *stream = audio->format->streams[i];
+
+        if (!(stream->disposition & AV_DISPOSITION_ATTACHED_PIC))
+            continue;
+
+        const AVPacket *picture = &stream->attached_pic;
+
+        if (picture->data && picture->size > 0 &&
+            picture->size <= 16 * 1024 * 1024) {
+            if (size)
+                *size = (unsigned long)picture->size;
+
+            return picture->data;
+        }
+    }
+
+    return NULL;
+}
+
 static void set_error(char *dst, unsigned long size, const char *message)
 {
     if (dst && size)

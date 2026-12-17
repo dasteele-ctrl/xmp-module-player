@@ -11,9 +11,9 @@ if [[ ! -f "$zxing" ]]; then
 fi
 echo "5820f81e943e4bce0329306621e2d6255d2930b0a6ce934c5c23c0d6d3f20599  $zxing" | sha256sum -c -
 if [[ -n "${ECJ_JAR:-}" ]]; then
-    java -jar "$ECJ_JAR" -source 1.8 -target 1.8 -bootclasspath "$platform:$tools/core-lambda-stubs.jar" -classpath "$zxing" -d "$out/classes" RemoteActivity.java ScanActivity.java
+    java -jar "$ECJ_JAR" -source 1.8 -target 1.8 -bootclasspath "$platform:$tools/core-lambda-stubs.jar" -classpath "$zxing" -d "$out/classes" RemoteActivity.java ScanActivity.java AudioPlaybackService.java
 else
-    javac -source 8 -target 8 -bootclasspath "$platform:$tools/core-lambda-stubs.jar" -classpath "$zxing" -d "$out/classes" RemoteActivity.java ScanActivity.java
+    javac -source 8 -target 8 -bootclasspath "$platform:$tools/core-lambda-stubs.jar" -classpath "$zxing" -d "$out/classes" RemoteActivity.java ScanActivity.java AudioPlaybackService.java
 fi
 "$tools/d8" --min-api 24 --lib "$platform" --output "$out/dex" "$zxing" "$out"/classes/org/modulez/remote/preview/*.class
 mkdir -p "$out/res/mipmap-xxxhdpi"
@@ -27,6 +27,6 @@ if [[ ! -e "$key" ]]; then
     keytool -genkeypair -keystore "$key" -alias preview -storepass android -keypass android \
         -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Modulez Remote Preview"
 fi
-apk="$out/Modulez-Remote-2.1.apk"
+apk="$out/Modulez-Remote-2.4.apk"
 "$tools/apksigner" sign --ks "$key" --ks-pass pass:android --out "$apk" "$out/aligned.apk"
 "$tools/apksigner" verify --verbose "$apk"

@@ -1,6 +1,10 @@
 package org.modulez.remote.preview;
 
 import android.app.Activity;
+import android.media.AudioTrack;
+import android.media.AudioFormat;
+import android.media.AudioAttributes;
+import android.media.AudioManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.content.SharedPreferences;
@@ -21,6 +25,10 @@ import javax.net.ssl.*;
 public class RemoteActivity extends Activity {
     private final Handler ui = new Handler();
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final Runnable audioStateListener =
+            this::updateAudioButton;
+    private Button audioButton;
+
     private LinearLayout root;
     private EditText address, code;
     private TextView status, title, format, volumeText;
@@ -39,14 +47,14 @@ public class RemoteActivity extends Activity {
     private boolean foreground, busy, dragging;
     private final Runnable poll = () -> refresh(null, -1);
 
-    private static class Session {
+    static class Session {
         final String host, pin, token;
         Session(String host, String pin, String token) {
             this.host = host; this.pin = pin; this.token = token;
         }
     }
 
-    private static class HttpError extends IOException {
+    static class HttpError extends IOException {
         final int status;
         HttpError(int status) { super("Player returned " + status); this.status = status; }
     }
@@ -60,7 +68,7 @@ public class RemoteActivity extends Activity {
         } catch (Exception ex) { throw new CertificateException(ex); }
     }
 
-    private static JSONObject call(Session s, String path, String method, String secret,
+    static JSONObject call(Session s, String path, String method, String secret,
                                    int value, long revision) throws Exception {
         final String[] fullPin = new String[1];
         X509TrustManager trust = new X509TrustManager() {
@@ -105,8 +113,95 @@ public class RemoteActivity extends Activity {
         } finally { c.disconnect(); }
     }
 
+
+    private void updateAudioButton() {
+        if (audioButton != null) {
+            audioButton.setText(AudioPlaybackService.isActive()
+                    ? "Stop phone audio" : "Listen on phone");
+        }
+
+        String error = AudioPlaybackService.takeError();
+        if (error != null)
+            Toast.makeText(this, error, Toast.LENGTH_LONG).show();
+    }
+
+    private void stopPhoneAudio() {
+        AudioPlaybackService.requestStop();
+    }
+
+    private void togglePhoneAudio() {
+        if (AudioPlaybackService.isActive()) {
+            stopPhoneAudio();
+            return;
+        }
+
+        if (session != null) {
+            AudioPlaybackService.start(this, session);
+        }
+    }
+
+    static HttpsURLConnection audioConnection(Session s)
+            throws Exception {
+
+        // Streaming is only permitted after successful pairing.
+        if (s.token.isEmpty() || !s.pin.matches("[0-9a-f]{64}"))
+            throw new IOException("Pair with Modulez Player first.");
+
+        X509TrustManager trust = new X509TrustManager() {
+            public void checkClientTrusted(
+                    X509Certificate[] chain, String auth)
+                    throws CertificateException {
+                throw new CertificateException(
+                        "Client certificate unsupported");
+            }
+
+            public X509Certificate[] getAcceptedIssuers() {
+                return new X509Certificate[0];
+            }
+
+            public void checkServerTrusted(
+                    X509Certificate[] chain, String auth)
+                    throws CertificateException {
+
+                if (chain == null || chain.length == 0)
+                    throw new CertificateException("Missing certificate");
+
+                if (!digest(chain[0]).equals(s.pin))
+                    throw new CertificateException(
+                            "Player certificate changed");
+
+                chain[0].checkValidity();
+            }
+        };
+
+        SSLContext tls = SSLContext.getInstance("TLS");
+
+        tls.init(null, new TrustManager[]{trust}, null);
+
+        HttpsURLConnection connection =
+                (HttpsURLConnection)new URL(
+                    "https", s.host, 48788, "/audio/pcm")
+                    .openConnection(Proxy.NO_PROXY);
+
+        connection.setSSLSocketFactory(tls.getSocketFactory());
+        connection.setHostnameVerifier(
+                (host, ssl) -> host.equals(s.host));
+
+        connection.setInstanceFollowRedirects(false);
+        connection.setUseCaches(false);
+        connection.setConnectTimeout(3500);
+        connection.setReadTimeout(5000);
+        connection.setRequestMethod("GET");
+        connection.setRequestProperty("X-Remote-Token", s.token);
+
+        return connection;
+    }
+
+
+
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
         prefs = getSharedPreferences("pair", MODE_PRIVATE);
         if (prefs.contains("token")) session = new Session(prefs.getString("host",""),
                 prefs.getString("pin",""), prefs.getString("token",""));
@@ -274,6 +369,11 @@ public class RemoteActivity extends Activity {
                 public void onStopTrackingTouch(SeekBar bar) { dragging=false; refresh("/volume",bar.getProgress()); }
                 public void onProgressChanged(SeekBar bar,int n,boolean user) { volumeText.setText("Player volume  " + n + "%"); }
             });
+            audioButton = button(root, "Listen on phone",
+                    this::togglePhoneAudio);
+
+            updateAudioButton();
+
             LinearLayout tools=new LinearLayout(this); root.addView(tools);
             button(tools,"Browse music",() -> music(null,"","Shared music folders"));
             button(tools,"Visualizer",() -> visualizers(0));
@@ -550,6 +650,7 @@ public class RemoteActivity extends Activity {
         }
     }
     private void forget() {
+        stopPhoneAudio();
         ui.removeCallbacks(poll); session=null; queueOffset=wantedOffset=queueTotal=0; importing=false; revision=-1; busy=false;
         prefs.edit().remove("pin").remove("token").apply(); render();
     }
@@ -596,7 +697,7 @@ public class RemoteActivity extends Activity {
             }); }
         });
     }
-    private String message(Exception ex) {
+    static String message(Exception ex) {
         if (ex instanceof HttpError && ((HttpError)ex).status==409) return "The player is busy or the selection changed. Try again.";
         if (ex instanceof SSLException) return "Check the pairing code. Pair again if the player restarted.";
         if (ex instanceof HttpError && ((HttpError)ex).status==410) return "Start a new pairing session on the player.";
@@ -658,7 +759,23 @@ public class RemoteActivity extends Activity {
     private void schedule() {
         busy=false; ui.removeCallbacks(poll); if (foreground) ui.postDelayed(poll,1500);
     }
-    @Override protected void onResume() { super.onResume(); foreground=true; refresh(null,-1); }
-    @Override protected void onPause() { foreground=false; ui.removeCallbacks(poll); super.onPause(); }
-    @Override protected void onDestroy() { ui.removeCallbacks(poll); worker.shutdownNow(); super.onDestroy(); }
+    @Override protected void onResume() {
+        super.onResume();
+        foreground = true;
+        AudioPlaybackService.setListener(audioStateListener);
+        updateAudioButton();
+        refresh(null, -1);
+    }
+    @Override protected void onPause() {
+        foreground=false;
+        ui.removeCallbacks(poll);
+        AudioPlaybackService.clearListener(audioStateListener);
+        super.onPause();
+    }
+    @Override protected void onDestroy() {
+        ui.removeCallbacks(poll);
+        AudioPlaybackService.clearListener(audioStateListener);
+        worker.shutdownNow();
+        super.onDestroy();
+    }
 }

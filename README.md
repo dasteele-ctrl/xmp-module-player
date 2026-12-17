@@ -1,3 +1,21 @@
+<!-- modulez-2.4-release -->
+
+## Modulez Player 2.4 — December 17, 2026
+
+This release introduces album artwork, refined playback
+controls, integrated feedback, Android audio streaming,
+and the first Modulez TV application.
+
+Modulez TV renders projectM / MilkDrop and WaveScope
+visualizations locally and includes Cream of the Crop.
+
+The Linux player and Android companion applications
+communicate over the local network.
+
+See [Release notes](RELEASE-2.4.md) for details.
+
+---
+
 # Modulez Player 2.2
 
 In **Visualizer → Engine → projectM / MilkDrop**, choose a **Collection** folder, then a **Preset**. The Linux player includes all 9,795 Cream of the Crop presets for offline use. Choose **Starter and imported presets** to return to your personal library.

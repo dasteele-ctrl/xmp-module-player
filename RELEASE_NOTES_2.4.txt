@@ -1,0 +1,25 @@
+MODULEZ PLAYER 2.4
+------------------
+- Embedded and folder-based album artwork.
+- Improved Now Playing layout.
+- Refined spectrum analyzer and player interface.
+- Improved playlist selection and toolbar visibility.
+- Integrated user feedback button.
+- Secure local-network Android audio streaming.
+- Android background playback and media controls.
+- Improved Android application icons.
+
+MODULEZ TV 1.0
+--------------
+- Initial public release.
+- Automatic local-network player discovery.
+- Secure pairing with verification-code approval.
+- Playlist and shared music folder browsing.
+- Automatic TV audio streaming on connection.
+- PC audio restoration when the TV disconnects.
+- Local projectM/MilkDrop rendering.
+- Bundled Cream of the Crop preset collection.
+- Local WaveScope standard visualizers.
+- Persistent visualization preferences.
+- TV remote navigation and fullscreen visualizations.
+- Transparent launcher icon artwork.

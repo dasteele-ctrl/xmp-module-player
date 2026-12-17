@@ -34,6 +34,12 @@ int64_t ffmpeg_audio_duration_ms(const FfmpegAudio *audio);
 
 const char *ffmpeg_audio_tag(const FfmpegAudio *audio, const char *key);
 
+
+/* Borrowed artwork data, valid until the decoder is closed.
+   Read before handing the decoder to its playback thread. */
+const uint8_t *ffmpeg_audio_cover(const FfmpegAudio *audio,
+                                  unsigned long *size);
+
 /* Release all decoder resources. */
 void ffmpeg_audio_close(FfmpegAudio *audio);
 

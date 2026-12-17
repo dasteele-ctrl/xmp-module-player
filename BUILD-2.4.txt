@@ -1,0 +1,35 @@
+MODULEZ PLAYER 2.4 SOURCE PACKAGE
+--------------------------------
+
+Contains the Modulez desktop, Android phone and Android TV
+application sources, visualizer assets, and build scripts.
+
+DESKTOP BUILD
+-------------
+See README.md and Makefile for native dependencies and build
+instructions.
+
+Build using:
+    make -j2
+
+ANDROID BUILDS
+--------------
+Android SDK platform 35 and build tools 35.0.0 are used.
+
+See remote/android/build.sh and remote/tv/build.sh.
+
+The original developer's private signing key is not distributed.
+Users building their own APKs must use their own signing key.
+
+VISUALIZER SOURCES
+------------------
+Pinned upstream projectM and WaveScope source snapshots are
+included under third-party-source.
+
+See visualizer/projectm/BUILD-SOURCES.txt for the original
+wrapper, source revisions and build references.
+
+Cream of the Crop is retained with original attribution
+and upstream licensing information.
+
+Complete prebuilt installations are available separately.

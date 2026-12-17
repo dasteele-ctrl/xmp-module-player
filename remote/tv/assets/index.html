@@ -1,0 +1,76 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; connect-src 'self'">
+
+<title>Modulez TV</title>
+
+<style>
+html,body {
+    margin:0;
+    width:100%;
+    height:100%;
+    overflow:hidden;
+    background:#000;
+    color:#fff;
+    font-family:sans-serif;
+}
+
+canvas {
+    display:block;
+    width:100%;
+    height:100%;
+}
+
+canvas[hidden] {
+    display:none;
+}
+
+#overlay {
+    position:fixed;
+    left:5%;
+    bottom:6%;
+    padding:18px 24px;
+    background:#080b16dd;
+    border:1px solid #495365;
+    border-radius:12px;
+    font-size:18px;
+    line-height:1.5;
+}
+
+#title {
+    color:#70e2bd;
+    font-size:25px;
+    font-weight:bold;
+}
+
+#help {
+    color:#b6c0ce;
+    font-size:15px;
+}
+</style>
+</head>
+
+<body>
+<canvas id="canvas"></canvas>
+<canvas id="scope" hidden></canvas>
+
+<div id="overlay">
+    <div id="title">Modulez TV</div>
+    <div id="status">Initializing local visualization engine...</div>
+    <div id="preset"></div>
+    <div id="fps"></div>
+    <div id="help">
+        Left / Right: Preset · Up: Collection · Down: Random
+        · OK: Playback menu · Hold OK: Hide information
+    </div>
+</div>
+
+<script src="wavescope.js"></script>
+<script src="tv-wavescope.js"></script>
+<script type="module" src="tv.js"></script>
+</body>
+</html>

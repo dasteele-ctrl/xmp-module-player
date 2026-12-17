@@ -36,7 +36,7 @@ static gboolean on_visualizer_shortcut(GtkWidget *widget, GdkEventKey *event, gp
 #include "zx_audio.h"
 #endif
 
-#define MODULEZ_VERSION "2.2"
+#define MODULEZ_VERSION "2.4"
 #define MODULEZ_RELEASE_REVISION "0"
 #define RELEASES_URL "https://github.com/dasteele-ctrl/xmp-module-player/releases"
 #define CHECK_LINK "<a href=\"check\">Check for a new version</a>"
@@ -721,6 +721,197 @@ static void uade_add_file_patterns(GtkFileFilter *filter)
 }
 
 static char current_file[4096] = "";
+
+
+
+
+static void set_track_details(const gchar *details)
+{
+    if (!details_label)
+        return;
+
+    gchar *full = details && *details
+        ? g_utf8_make_valid(details, -1) : NULL;
+
+    gtk_label_set_text(GTK_LABEL(details_label), "");
+    gtk_widget_hide(details_label);
+
+    gtk_widget_set_tooltip_text(details_label, full);
+
+    if (title_label)
+        gtk_widget_set_tooltip_text(title_label, full);
+
+    g_free(full);
+}
+
+static void set_audio_track_details(const gchar *filename,
+                                    const gchar *artist,
+                                    const gchar *album,
+                                    const gchar *date)
+{
+    set_track_details(filename);
+
+    GString *text = g_string_new(NULL);
+
+    if (artist && *artist)
+        g_string_append(text, artist);
+
+    if (album && *album) {
+        if (text->len)
+            g_string_append(text, "  •  ");
+
+        g_string_append(text, album);
+    }
+
+    if (date && strlen(date) >= 4 &&
+        g_ascii_isdigit(date[0]) &&
+        g_ascii_isdigit(date[1]) &&
+        g_ascii_isdigit(date[2]) &&
+        g_ascii_isdigit(date[3])) {
+
+        if (text->len)
+            g_string_append(text, "  •  ");
+
+        g_string_append_len(text, date, 4);
+    }
+
+    if (text->len) {
+        gchar *valid = g_utf8_make_valid(text->str, -1);
+        gtk_label_set_text(GTK_LABEL(details_label), valid);
+        gtk_widget_show(details_label);
+        g_free(valid);
+    }
+
+    g_string_free(text, TRUE);
+}
+
+static GtkWidget *artwork_image;
+static GtkWidget *artwork_frame;
+static guint artwork_generation;
+
+typedef struct {
+    gchar *filename;
+    GBytes *embedded;
+    gint size;
+    guint generation;
+} ModulezArtworkJob;
+
+static void artwork_job_free(gpointer data)
+{
+    ModulezArtworkJob *job = data;
+
+    g_free(job->filename);
+    g_clear_pointer(&job->embedded, g_bytes_unref);
+    g_free(job);
+}
+
+static void artwork_worker(GTask *task, gpointer source,
+                           gpointer data, GCancellable *cancel)
+{
+    (void)source;
+    (void)cancel;
+
+    ModulezArtworkJob *job = data;
+    GdkPixbuf *pixbuf = NULL;
+
+    if (job->embedded) {
+        GInputStream *stream =
+            g_memory_input_stream_new_from_bytes(job->embedded);
+
+        pixbuf = gdk_pixbuf_new_from_stream_at_scale(
+            stream, job->size, job->size, TRUE, NULL, NULL);
+
+        g_object_unref(stream);
+    }
+
+    if (!pixbuf && job->filename &&
+        g_file_test(job->filename, G_FILE_TEST_IS_REGULAR)) {
+
+        static const gchar *names[] = {
+            "cover.jpg", "folder.jpg",
+            "cover.png", "folder.png",
+            "Cover.jpg", "Folder.jpg",
+            "Cover.png", "Folder.png",
+            NULL
+        };
+
+        gchar *dir = g_path_get_dirname(job->filename);
+
+        for (guint i = 0; names[i] && !pixbuf; ++i) {
+            gchar *candidate =
+                g_build_filename(dir, names[i], NULL);
+
+            if (g_file_test(candidate, G_FILE_TEST_IS_REGULAR))
+                pixbuf = gdk_pixbuf_new_from_file_at_scale(
+                    candidate, job->size, job->size, TRUE, NULL);
+
+            g_free(candidate);
+        }
+
+        g_free(dir);
+    }
+
+    g_task_return_pointer(task, pixbuf,
+                          pixbuf ? g_object_unref : NULL);
+}
+
+static void artwork_complete(GObject *source,
+                             GAsyncResult *result,
+                             gpointer data)
+{
+    (void)source;
+    (void)data;
+
+    GTask *task = G_TASK(result);
+    ModulezArtworkJob *job = g_task_get_task_data(task);
+
+    GdkPixbuf *pixbuf = g_task_propagate_pointer(task, NULL);
+
+    if (artwork_image && pixbuf &&
+        job->generation == artwork_generation) {
+
+        gtk_image_set_from_pixbuf(GTK_IMAGE(artwork_image), pixbuf);
+        gtk_widget_show(artwork_image);
+        if (artwork_frame)
+            gtk_widget_show(artwork_frame);
+    }
+
+    g_clear_object(&pixbuf);
+}
+
+static void artwork_request(const gchar *filename, GBytes *embedded)
+{
+    ++artwork_generation;
+
+    if (!artwork_image)
+        return;
+
+    gtk_image_clear(GTK_IMAGE(artwork_image));
+    gtk_widget_hide(artwork_image);
+
+    if (artwork_frame)
+        gtk_widget_hide(artwork_frame);
+
+    if (!filename || !*filename)
+        return;
+
+    ModulezArtworkJob *job = g_new0(ModulezArtworkJob, 1);
+
+    job->filename = g_strdup(filename);
+    job->embedded = embedded ? g_bytes_ref(embedded) : NULL;
+    job->generation = artwork_generation;
+
+    job->size = GPOINTER_TO_INT(
+        g_object_get_data(G_OBJECT(artwork_image), "artwork-size"));
+
+    GTask *task = g_task_new(NULL, NULL, artwork_complete, NULL);
+
+    g_task_set_task_data(task, job, artwork_job_free);
+    g_task_run_in_thread(task, artwork_worker);
+    g_object_unref(task);
+}
+
+
 static GtkListStore *playlist_store;
 static GtkWidget *playlist_view;
 static GtkTreeModelFilter *playlist_filter;
@@ -782,6 +973,8 @@ static void render_pattern_preview(Uint8 *out, int bytes)
         bytes -= n;
     }
 }
+
+#include "remote/audio-buffer.inc"
 
 static void audio_callback(void *userdata, Uint8 *stream, int len)
 {
@@ -855,10 +1048,18 @@ static void audio_callback(void *userdata, Uint8 *stream, int len)
     xmp_eq_process_s16(&equalizer, (int16_t *)stream,
                        len / (int)(2 * sizeof(int16_t)));
 
+    /* Send a separate PCM copy before desktop volume adjustment. */
+    remote_pcm_push((const int16_t *)stream,
+                    (size_t)len / (2 * sizeof(int16_t)));
+
+    /* Route audio exclusively to the connected phone. */
+    gboolean phone_audio_active = atomic_load_explicit(
+        &remote_pcm_enabled, memory_order_acquire);
+
     /* Apply master volume after the EQ. */
     int16_t *volume_pcm = (int16_t *)stream;
     int pcm_samples = len / (int)sizeof(int16_t);
-    if (master_volume < 100) {
+    if (!phone_audio_active && master_volume < 100) {
         for (int i = 0; i < pcm_samples; i++)
             volume_pcm[i] = (int16_t)(((int32_t)volume_pcm[i] * master_volume) / 100);
     }
@@ -876,6 +1077,10 @@ static void audio_callback(void *userdata, Uint8 *stream, int len)
         viz_ring[viz_write_pos] = (int16_t)mono;
         viz_write_pos = (viz_write_pos + 1) % VIZ_RING_SIZE;
     }
+
+    /* Silence only the desktop output, after visualizer capture. */
+    if (phone_audio_active)
+        memset(stream, 0, len);
 }
 
 static int last_audible_volume = 100;
@@ -918,6 +1123,10 @@ static void on_volume_changed(GtkRange *range, gpointer user_data)
 
 static void update_play_button(void)
 {
+
+    if (playlist_view)
+        gtk_widget_queue_draw(playlist_view);
+
     gtk_widget_set_visible(stop_button, playback_mode != PLAYBACK_RADIO);
     gtk_button_set_label(GTK_BUTTON(play_button),
                          playing ? (playback_mode == PLAYBACK_RADIO ? "■  Stop" : "❚❚  Pause") : "▶  Play");
@@ -1227,6 +1436,7 @@ static void populate_sample_browser(void)
 
 static int open_file_audio(const char *filename)
 {
+    artwork_request(NULL, NULL);
     char error_text[512] = "";
 
     if (!filename || !*filename || !audio_device || !ctx)
@@ -1284,9 +1494,28 @@ static int open_file_audio(const char *filename)
     g_free(file_tag_artist);
     file_tag_title = ffmpeg_audio ? g_strdup(ffmpeg_audio_tag(ffmpeg_audio, "title")) : NULL;
     file_tag_artist = ffmpeg_audio ? g_strdup(ffmpeg_audio_tag(ffmpeg_audio, "artist")) : NULL;
+    g_autofree gchar *track_album = ffmpeg_audio
+        ? g_strdup(ffmpeg_audio_tag(ffmpeg_audio, "album")) : NULL;
+
+    g_autofree gchar *track_date = ffmpeg_audio
+        ? g_strdup(ffmpeg_audio_tag(ffmpeg_audio, "date")) : NULL;
+
+    if ((!track_date || !*track_date) && ffmpeg_audio) {
+        g_free(track_date);
+        track_date = g_strdup(ffmpeg_audio_tag(ffmpeg_audio, "year"));
+    }
+
+    unsigned long cover_bytes = 0;
+    const uint8_t *cover_data =
+        ffmpeg_audio_cover(ffmpeg_audio, &cover_bytes);
+
+    GBytes *embedded_cover = cover_data && cover_bytes
+        ? g_bytes_new(cover_data, cover_bytes) : NULL;
+
     decoder_thread = SDL_CreateThread(decoder_thread_fn,
                                       "ffmpeg-decoder", NULL);
     if (!decoder_thread) {
+        g_clear_pointer(&embedded_cover, g_bytes_unref);
         snprintf(error_text, sizeof(error_text),
                  "Could not start decoder thread: %s", SDL_GetError());
         adlib_audio_close(adlib_audio);
@@ -1299,12 +1528,15 @@ static int open_file_audio(const char *filename)
 
     playback_mode = adlib_audio ? PLAYBACK_ADLIB : PLAYBACK_FFMPEG;
     g_strlcpy(current_file, filename, sizeof(current_file));
+    artwork_request(filename, embedded_cover);
+    g_clear_pointer(&embedded_cover, g_bytes_unref);
 
     char *base = g_path_get_basename(filename);
     gtk_label_set_text(GTK_LABEL(title_label), base ? base : "Audio file");
     gtk_label_set_text(GTK_LABEL(format_label), adlib_audio ? "AdLib (AdPlug OPL3)" : "Audio file (FFmpeg)");
     gtk_label_set_text(GTK_LABEL(channels_label), "Stereo    44100 Hz");
-    gtk_label_set_text(GTK_LABEL(details_label), filename);
+    set_audio_track_details(filename,
+        file_tag_artist, track_album, track_date);
     gtk_label_set_text(GTK_LABEL(time_label), "00:00");
 
     gtk_widget_set_sensitive(seek_scale, TRUE);
@@ -1362,12 +1594,13 @@ static void start_radio_source(guint id, const char *name, const char *url,
     xmp_eq_reset_history(&equalizer);
     SDL_UnlockAudioDevice(audio_device);
     current_file[0] = '\0';
+        artwork_request(NULL, NULL);
     populate_sample_browser();
     if (scope_area) gtk_widget_set_size_request(scope_area, 620, SCOPE_ROW_HEIGHT);
     gtk_label_set_text(GTK_LABEL(title_label), radio_name);
     gtk_label_set_text(GTK_LABEL(format_label), "Live radio (FFmpeg)");
     gtk_label_set_text(GTK_LABEL(channels_label), "Stereo    44100 Hz");
-    gtk_label_set_text(GTK_LABEL(details_label), radio_url);
+    set_track_details(radio_url);
     gtk_label_set_text(GTK_LABEL(time_label), "LIVE");
     gtk_widget_set_sensitive(seek_scale, FALSE);
     updating_seek = 1;
@@ -2007,6 +2240,7 @@ static void zx_apply_labels(void)
 
     char *base = g_path_get_basename(zx_active_source);
     g_strlcpy(current_file, zx_active_source, sizeof(current_file));
+    artwork_request(zx_active_source, NULL);
     gtk_label_set_text(GTK_LABEL(title_label), base);
     gtk_label_set_text(GTK_LABEL(format_label),
                        rmf_is_path(zx_active_source) ? "Beatnik RMF (NeoBAE)" :
@@ -2015,7 +2249,7 @@ static void zx_apply_labels(void)
                        "Chiptune (ZXTune)");
     gtk_label_set_text(GTK_LABEL(channels_label),
                        "Stereo mixed output    44100 Hz");
-    gtk_label_set_text(GTK_LABEL(details_label), zx_active_source);
+    set_track_details(zx_active_source);
     populate_sample_browser();
     if (scope_area) {
         gtk_widget_set_size_request(scope_area, 620, SCOPE_ROW_HEIGHT);
@@ -2174,6 +2408,7 @@ static int open_zx_native(const char *filename)
  * released their state. UADE opens the original path for companion loading. */
 static int open_uade(const char *filename)
 {
+    artwork_request(NULL, NULL);
     char error[512] = "";
     stop_ffmpeg_decoder();
     uade_audio = uade_audio_open(filename, error, sizeof(error));
@@ -2194,6 +2429,7 @@ static int open_uade(const char *filename)
     playback_mode = PLAYBACK_UADE;
     playing = stopped = audio_ended = 0;
     g_strlcpy(current_file, filename, sizeof(current_file));
+    artwork_request(filename, NULL);
     gchar *base = g_path_get_basename(filename);
     gtk_label_set_text(GTK_LABEL(title_label),
         *uade_audio_title(uade_audio) ? uade_audio_title(uade_audio) : base);
@@ -2203,7 +2439,7 @@ static int open_uade(const char *filename)
     g_free(format);
     g_free(base);
     gtk_label_set_text(GTK_LABEL(channels_label), "Stereo    44100 Hz");
-    gtk_label_set_text(GTK_LABEL(details_label), filename);
+    set_track_details(filename);
     gtk_label_set_text(GTK_LABEL(time_label), "00:00");
     gtk_widget_set_sensitive(seek_scale, TRUE);
     updating_seek = 1;
@@ -2220,6 +2456,7 @@ static int open_uade(const char *filename)
 
 static void open_module(const char *filename)
 {
+    artwork_request(NULL, NULL);
     stop_ffmpeg_decoder();
     zx_cancel_pending();
     zx_remove_active();
@@ -2252,6 +2489,7 @@ static void open_module(const char *filename)
     if (helper_music_path(filename)) {
         SDL_UnlockAudioDevice(audio_device);
         current_file[0] = '\0';
+        artwork_request(NULL, NULL);
         update_play_button();
 #ifdef ENABLE_ZXTUNE_NATIVE
         if (open_zx_native(filename)) {
@@ -2289,6 +2527,7 @@ static void open_module(const char *filename)
     player_started = 1;
     playback_mode = PLAYBACK_MODULE;
     g_strlcpy(current_file, filename, sizeof(current_file));
+    artwork_request(filename, NULL);
 
     char title[512];
     char format[512];
@@ -2311,7 +2550,7 @@ static void open_module(const char *filename)
         gtk_widget_queue_draw(scope_area);
     }
 
-    gtk_label_set_text(GTK_LABEL(details_label), filename);
+    set_track_details(filename);
 
     struct xmp_frame_info fi;
     xmp_get_frame_info(ctx, &fi);
@@ -2336,6 +2575,7 @@ static void open_module(const char *filename)
 
 static int open_sid(const char *filename)
 {
+    artwork_request(NULL, NULL);
     char error_text[512] = "";
 
     if (!filename || !*filename || !audio_device)
@@ -2380,6 +2620,7 @@ static int open_sid(const char *filename)
     SDL_UnlockAudioDevice(audio_device);
 
     g_strlcpy(current_file, filename, sizeof(current_file));
+    artwork_request(filename, NULL);
 
     const char *sid_title = sid_audio_title(sid_audio);
     const char *sid_author = sid_audio_author(sid_audio);
@@ -2398,7 +2639,7 @@ static int open_sid(const char *filename)
     gtk_label_set_text(GTK_LABEL(title_label), title);
     gtk_label_set_text(GTK_LABEL(format_label), "Commodore 64 SID (sidplayfp)");
     gtk_label_set_text(GTK_LABEL(channels_label), "Stereo    44100 Hz");
-    gtk_label_set_text(GTK_LABEL(details_label), details);
+    set_track_details(details);
     gtk_label_set_text(GTK_LABEL(time_label), "SID tune");
     gtk_widget_set_sensitive(seek_scale, FALSE);
     updating_seek = 1;
@@ -2429,6 +2670,7 @@ static gboolean is_midi_path(const char *filename)
 
 static int open_midi(const char *filename)
 {
+    artwork_request(NULL, NULL);
     char error[512] = "";
     if (!filename || !*filename || !audio_device)
         return 0;
@@ -2464,6 +2706,7 @@ static int open_midi(const char *filename)
                                  error, sizeof(error));
     if (!midi_audio) {
         current_file[0] = '\0';
+        artwork_request(NULL, NULL);
         gtk_label_set_text(GTK_LABEL(title_label), "Unable to load MIDI");
         set_status(error[0] ? error : "Could not open MIDI file");
         populate_sample_browser();
@@ -2475,6 +2718,7 @@ static int open_midi(const char *filename)
     playback_mode = PLAYBACK_MIDI;
     SDL_UnlockAudioDevice(audio_device);
     g_strlcpy(current_file, filename, sizeof(current_file));
+    artwork_request(filename, NULL);
 
     gchar *base = g_path_get_basename(filename);
     gchar *details = g_strdup_printf("%s\nSoundFont: %s", filename,
@@ -2483,7 +2727,7 @@ static int open_midi(const char *filename)
     gtk_label_set_text(GTK_LABEL(format_label),
                        "Standard MIDI File (FluidSynth)");
     gtk_label_set_text(GTK_LABEL(channels_label), "Stereo    44100 Hz");
-    gtk_label_set_text(GTK_LABEL(details_label), details);
+    set_track_details(details);
     g_free(base);
     g_free(details);
 
@@ -2801,7 +3045,7 @@ static gboolean set_selected_soundfont(const char *path)
         }
         gchar *details = g_strdup_printf("%s\nSoundFont: %s",
                                           current_file, path);
-        gtk_label_set_text(GTK_LABEL(details_label), details);
+        set_track_details(details);
         g_free(details);
     }
 
@@ -3066,7 +3310,7 @@ static void on_system_soundfont(GtkButton *button, gpointer data)
         }
         gchar *details = g_strdup_printf("%s\nSoundFont: %s",
                                           current_file, fallback);
-        gtk_label_set_text(GTK_LABEL(details_label), details);
+        set_track_details(details);
         g_free(details);
     }
     g_clear_pointer(&selected_soundfont, g_free);
@@ -4514,8 +4758,8 @@ static gboolean draw_visualizer(GtkWidget *widget, cairo_t *cr,
     gtk_widget_get_allocation(widget, &a);
     double w = a.width, h = a.height;
     if (w < 2 || h < 2) return FALSE;
-    double baseline = h - 8.0;
-    double max_height = MAX(1.0, h - 16.0);
+    double baseline = h - 5.0;
+    double max_height = MAX(1.0, h - 10.0);
     double radius = MIN(10.0, MIN(w, h) / 2.0);
     cairo_save(cr);
     cairo_new_sub_path(cr);
@@ -4541,10 +4785,8 @@ static gboolean draw_visualizer(GtkWidget *widget, cairo_t *cr,
         cairo_stroke(cr);
     }
 
-    double gap = 2.0;
-    double bar_width = (w - 20.0 - gap * (VIZ_BANDS - 1)) / VIZ_BANDS;
-    if (bar_width < 1.0)
-        bar_width = 1.0;
+    double slot_width = MAX(1.0, (w - 20.0) / VIZ_BANDS);
+    double bar_width = MAX(1.0, slot_width * 0.62);
 
     for (int i = 0; i < VIZ_BANDS; i++) {
         double level = viz_levels[i];
@@ -4554,7 +4796,7 @@ static gboolean draw_visualizer(GtkWidget *widget, cairo_t *cr,
         if (peak < level) peak = level;
         if (peak > 1.0) peak = 1.0;
 
-        double x = 10.0 + i * (bar_width + gap);
+        double x = 10.0 + i * slot_width + (slot_width - bar_width) / 2.0;
         double bh = level * max_height;
         double ph = peak * max_height;
         double t = (double)i / (VIZ_BANDS - 1);
@@ -4565,7 +4807,7 @@ static gboolean draw_visualizer(GtkWidget *widget, cairo_t *cr,
         double b = mini_viz_accent.blue * (1.0 - t) + mini_viz_accent_second.blue * t;
 
         /* Diffuse glow behind each bar. */
-        cairo_set_source_rgba(cr, r, g, b, 0.20);
+        cairo_set_source_rgba(cr, r, g, b, 0.12);
         cairo_rectangle(cr, x - 1.0, baseline - bh - 2.0,
                         bar_width + 2.0, bh + 4.0);
         cairo_fill(cr);
@@ -5771,6 +6013,55 @@ static gboolean playlist_play_index(gint index)
     return TRUE;
 }
 
+
+
+static void playlist_track_cell_data(GtkTreeViewColumn *column,
+                                     GtkCellRenderer *cell,
+                                     GtkTreeModel *model,
+                                     GtkTreeIter *iter,
+                                     gpointer data)
+{
+    (void)column;
+
+    gchar *name = NULL;
+    gchar *filename = NULL;
+
+    gtk_tree_model_get(model, iter,
+                       0, &name, 1, &filename, -1);
+
+    gboolean active =
+        current_file[0] &&
+        playback_mode != PLAYBACK_NONE &&
+        playback_mode != PLAYBACK_RADIO &&
+        g_strcmp0(current_file, filename) == 0;
+
+    if (GPOINTER_TO_INT(data)) {
+        const gchar *marker = "";
+
+        if (active) {
+            if (playing && !audio_ended)
+                marker = "▶";
+            else if (stopped || audio_ended)
+                marker = "■";
+            else
+                marker = "Ⅱ";
+        }
+
+        g_object_set(cell,
+            "text", marker,
+            "weight", PANGO_WEIGHT_BOLD,
+            NULL);
+    } else {
+        g_object_set(cell,
+            "text", name ? name : "",
+            "weight", active ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL,
+            NULL);
+    }
+
+    g_free(name);
+    g_free(filename);
+}
+
 static gint playlist_find_file(const char *filename)
 {
     GtkTreeModel *model = GTK_TREE_MODEL(playlist_store);
@@ -6918,6 +7209,11 @@ static void update_custom_theme(void)
         "window#modulez-main-window.fullscreen #modulez-window-titlebar,"
         "window#modulez-main-window.tiled #modulez-window-titlebar {"
         "border-radius:0;box-shadow:none;}"
+        "#modulez-artwork-frame {"
+        "background-color:shade(@modulez_shell_panel,0.78);"
+        "border:1px solid shade(@modulez_shell_panel,1.65);"
+        "border-radius:8px;}"
+
         "#modulez-header, #modulez-sidebar-panel, #modulez-footer {"
         "background-color:@modulez_shell_panel;background-image:none;border-radius:12px;}"
         "#modulez-sidebar-scroll, #modulez-sidebar-scroll viewport, #modulez-sidebar {"
@@ -8185,6 +8481,10 @@ static void visualizer_page_switch(GtkNotebook *notebook, GtkWidget *page,
     GtkStack *stack = GTK_STACK(data);
     GtkWidget *placeholder = g_object_get_data(G_OBJECT(stack), "vis-placeholder");
     const gchar *name = "pages";
+
+    if (page == g_object_get_data(G_OBJECT(stack), "player-placeholder"))
+        name = "player";
+
     if (page == placeholder) name = "visualizer";
     if (page == g_object_get_data(G_OBJECT(stack), "archive-placeholder")) name = "archives";
     gtk_stack_set_visible_child_name(stack, name);
@@ -8308,6 +8608,131 @@ static void on_modern_window_changed(GtkToggleButton *button, gpointer data)
     set_status("Window style saved. Quit and reopen Modulez Player to apply.");
 }
 
+
+/* Community feedback: no telemetry or automatic submissions. */
+static void on_feedback(GtkButton *button, gpointer data)
+{
+    (void)button;
+    (void)data;
+
+    GtkWidget *dialog = gtk_dialog_new_with_buttons(
+        "Modulez Player Feedback",
+        GTK_WINDOW(window),
+        GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
+        "_Close", GTK_RESPONSE_CLOSE,
+        "Email Feedback", 101,
+        "Report Bug", 102,
+        "Suggest Feature", 103,
+        NULL);
+
+    theme_dialog(dialog);
+    gtk_window_set_resizable(GTK_WINDOW(dialog), FALSE);
+    gtk_window_set_default_size(GTK_WINDOW(dialog), 520, -1);
+
+    GtkWidget *content =
+        gtk_dialog_get_content_area(GTK_DIALOG(dialog));
+
+    gtk_container_set_border_width(GTK_CONTAINER(content), 18);
+    gtk_box_set_spacing(GTK_BOX(content), 12);
+
+    GtkWidget *heading =
+        gtk_label_new("Help improve Modulez Player");
+
+    gtk_label_set_markup(GTK_LABEL(heading),
+        "<span size=\"large\" weight=\"bold\">"
+        "Help improve Modulez Player</span>");
+
+    gtk_box_pack_start(GTK_BOX(content),
+        heading, FALSE, FALSE, 0);
+
+    GtkWidget *message = gtk_label_new(
+        "Have a suggestion, found a bug, or simply enjoy "
+        "using Modulez Player?\n"
+        "Your feedback is always welcome.");
+
+    gtk_label_set_line_wrap(GTK_LABEL(message), TRUE);
+    gtk_label_set_justify(GTK_LABEL(message), GTK_JUSTIFY_CENTER);
+
+    gtk_box_pack_start(GTK_BOX(content),
+        message, FALSE, FALSE, 0);
+
+    GtkWidget *email =
+        gtk_label_new("dasteelesoftware@gmail.com");
+
+    gtk_label_set_selectable(GTK_LABEL(email), TRUE);
+
+    gtk_box_pack_start(GTK_BOX(content),
+        email, FALSE, FALSE, 0);
+
+    GtkWidget *privacy = gtk_label_new(
+        "Nothing is collected or sent automatically.");
+
+    gtk_style_context_add_class(
+        gtk_widget_get_style_context(privacy), "dim-label");
+
+    gtk_box_pack_start(GTK_BOX(content),
+        privacy, FALSE, FALSE, 0);
+
+    gtk_dialog_set_default_response(
+        GTK_DIALOG(dialog), GTK_RESPONSE_CLOSE);
+
+    gtk_widget_show_all(dialog);
+
+    gint response = gtk_dialog_run(GTK_DIALOG(dialog));
+    gtk_widget_destroy(dialog);
+
+    gchar *uri = NULL;
+
+    if (response == 101) {
+        gchar *subject = g_uri_escape_string(
+            "[Modulez Player " MODULEZ_VERSION "] Feedback",
+            NULL, FALSE);
+
+        uri = g_strdup_printf(
+            "mailto:dasteelesoftware@gmail.com?subject=%s",
+            subject);
+
+        g_free(subject);
+    } else if (response == 102) {
+        uri = g_strdup(
+            "https://github.com/dasteele-ctrl/"
+            "xmp-module-player/issues/new"
+            "?title=Bug%20report%3A%20");
+    } else if (response == 103) {
+        uri = g_strdup(
+            "https://github.com/dasteele-ctrl/"
+            "xmp-module-player/issues/new"
+            "?title=Feature%20request%3A%20");
+    }
+
+    if (uri) {
+        GError *error = NULL;
+
+        if (!gtk_show_uri_on_window(
+                GTK_WINDOW(window), uri,
+                GDK_CURRENT_TIME, &error)) {
+
+            GtkWidget *warning = gtk_message_dialog_new(
+                GTK_WINDOW(window),
+                GTK_DIALOG_MODAL,
+                GTK_MESSAGE_ERROR,
+                GTK_BUTTONS_CLOSE,
+                "Unable to open feedback link.");
+
+            gtk_message_dialog_format_secondary_text(
+                GTK_MESSAGE_DIALOG(warning), "%s",
+                error ? error->message : "Unknown error");
+
+            gtk_dialog_run(GTK_DIALOG(warning));
+            gtk_widget_destroy(warning);
+
+            g_clear_error(&error);
+        }
+
+        g_free(uri);
+    }
+}
+
 static int create_player(void)
 {
     /* Request a dark GTK fallback for controls the application does not
@@ -8425,8 +8850,23 @@ static int create_player(void)
     gtk_container_set_border_width(GTK_CONTAINER(player_page), compact_ui ? 4 : 8);
     gtk_box_pack_start(GTK_BOX(player_page), outer, TRUE, TRUE, 0);
 
-    GtkWidget *top = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
-    gtk_box_pack_start(GTK_BOX(header), top, FALSE, FALSE, 0);
+    GtkWidget *presentation_row =
+        gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+
+    gtk_box_pack_start(GTK_BOX(header),
+        presentation_row, FALSE, FALSE, 0);
+
+    GtkWidget *presentation_left =
+        gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+
+    gtk_box_pack_start(GTK_BOX(presentation_row),
+        presentation_left, TRUE, TRUE, 0);
+
+    GtkWidget *top =
+        gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+
+    gtk_box_pack_start(GTK_BOX(presentation_left),
+        top, FALSE, FALSE, 0);
 
     GdkPixbuf *small_cover = app_icon
         ? gdk_pixbuf_scale_simple(app_icon, compact_ui ? 48 : 60,
@@ -8463,13 +8903,77 @@ static int create_player(void)
     gtk_label_set_ellipsize(GTK_LABEL(channels_label), PANGO_ELLIPSIZE_END);
     gtk_box_pack_start(GTK_BOX(info), channels_label, FALSE, FALSE, 0);
 
-    /* Full-width spectrum below the compact now-playing row. */
+    /* Unobtrusive feedback icon in the Now Playing header. */
+    GtkWidget *feedback_button = gtk_button_new_from_icon_name(
+        "mail-message-new-symbolic", GTK_ICON_SIZE_BUTTON);
+
+    gtk_button_set_relief(
+        GTK_BUTTON(feedback_button), GTK_RELIEF_NONE);
+
+    gtk_widget_set_valign(feedback_button, GTK_ALIGN_START);
+
+    gtk_widget_set_tooltip_text(feedback_button,
+        "Send feedback or suggest a feature");
+
+    atk_object_set_name(
+        gtk_widget_get_accessible(feedback_button),
+        "Send feedback");
+
+    g_signal_connect(feedback_button, "clicked",
+        G_CALLBACK(on_feedback), NULL);
+
+
+
+
+    artwork_image = gtk_image_new();
+
+    g_object_add_weak_pointer(
+        G_OBJECT(artwork_image), (gpointer *)&artwork_image);
+
+    gint artwork_display_size = compact_ui ? 144 : 180;
+
+    gtk_widget_set_size_request(artwork_image,
+        artwork_display_size, artwork_display_size);
+
+    gtk_widget_set_valign(artwork_image, GTK_ALIGN_CENTER);
+
+    g_object_set_data(G_OBJECT(artwork_image), "artwork-size",
+        GINT_TO_POINTER(artwork_display_size));
+
+    gtk_widget_set_tooltip_text(artwork_image, "Album artwork");
+
+    artwork_frame = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+
+    g_object_add_weak_pointer(
+        G_OBJECT(artwork_frame), (gpointer *)&artwork_frame);
+
+    gtk_widget_set_name(artwork_frame, "modulez-artwork-frame");
+
+    gtk_container_set_border_width(
+        GTK_CONTAINER(artwork_frame), 5);
+
+    gtk_widget_set_valign(artwork_frame, GTK_ALIGN_CENTER);
+
+    gtk_box_pack_start(GTK_BOX(artwork_frame),
+        artwork_image, FALSE, FALSE, 0);
+
+    gtk_widget_set_no_show_all(artwork_frame, TRUE);
+
+    gtk_box_pack_end(GTK_BOX(presentation_row),
+        artwork_frame, FALSE, FALSE, 0);
+
+    gtk_widget_hide(artwork_frame);
+
+    /* Spectrum beside the album artwork. */
     visualizer_area = gtk_drawing_area_new();
-    gtk_widget_set_size_request(visualizer_area, -1, compact_ui ? 52 : 64);
+    gtk_widget_set_size_request(visualizer_area, -1, compact_ui ? 44 : 52);
     gtk_widget_set_hexpand(visualizer_area, TRUE);
     g_signal_connect(visualizer_area, "draw",
                      G_CALLBACK(draw_visualizer), NULL);
-    gtk_box_pack_start(GTK_BOX(header), visualizer_area, FALSE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(presentation_left),
+        visualizer_area, FALSE, FALSE, 0);
+
+    gtk_widget_set_valign(presentation_left, GTK_ALIGN_CENTER);
 
     GtkWidget *file_controls = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_pack_start(GTK_BOX(header), file_controls, FALSE, FALSE, 0);
@@ -8492,6 +8996,12 @@ static int create_player(void)
     gtk_widget_set_tooltip_text(volume_scale, "Volume");
     gtk_box_pack_start(GTK_BOX(file_controls), player_mute_button_new(GTK_RANGE(volume_scale)), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(file_controls), volume_scale, TRUE, TRUE, 0);
+
+    /* Feedback remains accessible without obstructing album artwork. */
+    gtk_widget_set_valign(feedback_button, GTK_ALIGN_CENTER);
+
+    gtk_box_pack_end(GTK_BOX(file_controls),
+        feedback_button, FALSE, FALSE, 0);
 
     GtkWidget *controls = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_set_homogeneous(GTK_BOX(controls), TRUE);
@@ -8564,7 +9074,7 @@ static int create_player(void)
 
 #ifdef ENABLE_WAV_EXPORT
     gtk_box_pack_start(GTK_BOX(playlist_actions),
-        make_button("Export selected…", G_CALLBACK(on_batch_export)), FALSE, FALSE, 0);
+        make_button("Export…", G_CALLBACK(on_batch_export)), FALSE, FALSE, 0);
 #endif
     playlist_store = gtk_list_store_new(2, G_TYPE_STRING, G_TYPE_STRING);
     const gchar *queue_signals[] = {"row-inserted", "row-changed", "row-deleted", "rows-reordered"};
@@ -8584,18 +9094,60 @@ static int create_player(void)
     gtk_box_pack_start(GTK_BOX(playlist_actions), search_row, TRUE, TRUE, 0);
     GtkWidget *search_entry = gtk_search_entry_new();
     gtk_entry_set_placeholder_text(GTK_ENTRY(search_entry), "Search playlist…");
+
+    gtk_entry_set_width_chars(GTK_ENTRY(search_entry), 12);
+    gtk_entry_set_max_width_chars(GTK_ENTRY(search_entry), 24);
     gtk_box_pack_start(GTK_BOX(search_row), search_entry, TRUE, TRUE, 0);
     g_signal_connect(search_entry, "search-changed", G_CALLBACK(on_playlist_search_changed), NULL);
 
-    GtkWidget *show_patterns = gtk_check_button_new_with_label("Show pattern & scopes");
-    gtk_box_pack_start(GTK_BOX(search_row), show_patterns, FALSE, FALSE, 0);
+    GtkWidget *show_patterns =
+        gtk_check_button_new_with_label("Patterns & scopes");
+
+    gtk_widget_set_tooltip_text(show_patterns,
+        "Show pattern view and channel scopes");
+
+    gtk_box_pack_end(GTK_BOX(playlist_controls),
+        show_patterns, FALSE, FALSE, 0);
     gtk_widget_set_name(playlist_view, "playlist-view");
     gtk_tree_view_set_headers_visible(GTK_TREE_VIEW(playlist_view), FALSE);
 
+    gtk_tree_view_set_tooltip_column(GTK_TREE_VIEW(playlist_view), 1);
+
+    GtkCellRenderer *playlist_marker = gtk_cell_renderer_text_new();
+
+    gtk_cell_renderer_set_fixed_size(playlist_marker, 24, -1);
+
+    g_object_set(playlist_marker, "xalign", 0.5f, NULL);
+
     GtkCellRenderer *playlist_renderer = gtk_cell_renderer_text_new();
-    GtkTreeViewColumn *playlist_column =
-        gtk_tree_view_column_new_with_attributes(
-            "Track", playlist_renderer, "text", 0, NULL);
+
+    g_object_set(playlist_renderer,
+        "ellipsize", PANGO_ELLIPSIZE_END, NULL);
+
+    GtkTreeViewColumn *playlist_column = gtk_tree_view_column_new();
+
+    gtk_tree_view_column_set_title(playlist_column, "Track");
+
+    gtk_tree_view_column_set_sizing(
+        playlist_column, GTK_TREE_VIEW_COLUMN_FIXED);
+
+    gtk_tree_view_column_set_fixed_width(playlist_column, 160);
+
+    gtk_tree_view_column_set_expand(playlist_column, TRUE);
+
+    gtk_tree_view_column_pack_start(
+        playlist_column, playlist_marker, FALSE);
+
+    gtk_tree_view_column_pack_start(
+        playlist_column, playlist_renderer, TRUE);
+
+    gtk_tree_view_column_set_cell_data_func(
+        playlist_column, playlist_marker,
+        playlist_track_cell_data, GINT_TO_POINTER(1), NULL);
+
+    gtk_tree_view_column_set_cell_data_func(
+        playlist_column, playlist_renderer,
+        playlist_track_cell_data, NULL, NULL);
     gtk_tree_view_append_column(GTK_TREE_VIEW(playlist_view),
                                 playlist_column);
 
@@ -8604,7 +9156,7 @@ static int create_player(void)
 
     GtkWidget *playlist_scroll = gtk_scrolled_window_new(NULL, NULL);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(playlist_scroll),
-                                   GTK_POLICY_AUTOMATIC,
+                                   GTK_POLICY_NEVER,
                                    GTK_POLICY_AUTOMATIC);
     gtk_widget_set_size_request(playlist_scroll, -1, compact_ui ? 96 : 140);
     gtk_scrolled_window_set_shadow_type(GTK_SCROLLED_WINDOW(playlist_scroll), GTK_SHADOW_IN);
@@ -8679,8 +9231,9 @@ gtk_box_pack_start(GTK_BOX(pattern_box), pattern_scroll,
     gtk_box_pack_start(GTK_BOX(player_footer), separator, FALSE, FALSE, 0);
 
     details_label = gtk_label_new(NULL);
+    gtk_widget_set_no_show_all(details_label, TRUE);
     gtk_label_set_xalign(GTK_LABEL(details_label), 0);
-    gtk_label_set_ellipsize(GTK_LABEL(details_label), PANGO_ELLIPSIZE_MIDDLE);
+    gtk_label_set_ellipsize(GTK_LABEL(details_label), PANGO_ELLIPSIZE_END);
     gtk_box_pack_start(GTK_BOX(player_footer), details_label, FALSE, FALSE, 0);
 
     status_label = gtk_label_new("Ready");
@@ -8688,8 +9241,12 @@ gtk_box_pack_start(GTK_BOX(pattern_box), pattern_scroll,
     gtk_label_set_ellipsize(GTK_LABEL(status_label), PANGO_ELLIPSIZE_END);
     gtk_box_pack_start(GTK_BOX(player_footer), status_label, FALSE, FALSE, 0);
 
+    GtkWidget *player_placeholder =
+        gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+
     gtk_notebook_append_page(
-        GTK_NOTEBOOK(notebook), player_page, gtk_label_new("Player"));
+        GTK_NOTEBOOK(notebook), player_placeholder,
+        gtk_label_new("Player"));
 
     GtkWidget *samples_page =
         gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
@@ -9377,6 +9934,11 @@ gtk_box_pack_start(GTK_BOX(pattern_box), pattern_scroll,
     gtk_container_add(GTK_CONTAINER(page_scroll), notebook);
     GtkWidget *page_stack = gtk_stack_new();
     gtk_stack_set_homogeneous(GTK_STACK(page_stack), FALSE);
+    gtk_stack_add_named(GTK_STACK(page_stack), player_page, "player");
+
+    g_object_set_data(G_OBJECT(page_stack),
+        "player-placeholder", player_placeholder);
+
     gtk_stack_add_named(GTK_STACK(page_stack), page_scroll, "pages");
     gtk_stack_add_named(GTK_STACK(page_stack), vis_page, "visualizer");
     GtkWidget *archives = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
@@ -9392,7 +9954,10 @@ gtk_box_pack_start(GTK_BOX(pattern_box), pattern_scroll,
     gtk_widget_show_all(window);
     sidebar_apply(nav);
     gtk_notebook_set_current_page(GTK_NOTEBOOK(notebook), 0);
-    sidebar_page_changed(GTK_NOTEBOOK(notebook), player_page, 0, nav);
+    gtk_stack_set_visible_child_name(GTK_STACK(page_stack), "player");
+
+    sidebar_page_changed(
+        GTK_NOTEBOOK(notebook), player_placeholder, 0, nav);
     return 0;
 }
 

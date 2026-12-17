@@ -14,6 +14,8 @@ static gint64 pair_deadline;
 static guint pair_attempts;
 static guint playlist_revision = 1;
 
+#include "audio-stream.inc"
+
 static void remote_queue_changed(void)
 {
     ++playlist_revision;
@@ -41,6 +43,7 @@ static void remote_json(SoupServerMessage *msg, JsonNode *node)
     json_node_unref(node);
 }
 
+#include "tv-pairing.inc"
 #include "music.inc"
 static GtkNotebook *remote_notebook;
 static GtkWidget *remote_vis_page;
@@ -97,6 +100,9 @@ static void remote_request(SoupServer *server, SoupServerMessage *msg,
     SoupMessageHeaders *headers = soup_server_message_get_request_headers(msg);
     const char *method = soup_server_message_get_method(msg);
     soup_message_headers_append(soup_server_message_get_response_headers(msg), "Cache-Control", "no-store");
+    if (tv_pair_request(msg, path, method, headers))
+        return;
+
     if (!strcmp(path, "/pair") && !strcmp(method, "POST")) {
         if (!remote_secret[0] || pair_attempts >= 5 || g_get_monotonic_time() > pair_deadline) {
             soup_server_message_set_status(msg, 410, NULL);
@@ -112,6 +118,7 @@ static void remote_request(SoupServer *server, SoupServerMessage *msg,
             return;
         }
         remote_secret[0] = 0;
+        tv_pairing_reset();
         gtk_button_set_label(GTK_BUTTON(remote_button), "Remote connected");
         JsonNode *reply = json_node_new(JSON_NODE_OBJECT);
         JsonObject *obj = json_object_new();
@@ -125,6 +132,12 @@ static void remote_request(SoupServer *server, SoupServerMessage *msg,
         return;
     }
     gboolean get=!strcmp(method,"GET"), post=!strcmp(method,"POST");
+
+    if (get && !strcmp(path, "/audio/pcm")) {
+        remote_audio_open(msg);
+        return;
+    }
+
     if ((get && !strcmp(path,"/music")) || (post && (!strcmp(path,"/music/add") || !strcmp(path,"/music/folder")))) {
         remote_music(msg,query,post,!strcmp(path,"/music/folder"));
         return;
@@ -320,6 +333,8 @@ static void remote_request(SoupServer *server, SoupServerMessage *msg,
 
 static void remote_stop(void)
 {
+    tv_pairing_reset();
+    remote_audio_shutdown();
     if (import_source) g_source_remove(import_source);
     g_clear_pointer(&import_status,g_free);
     if (remote_server) soup_server_disconnect(remote_server);
@@ -431,6 +446,9 @@ static void remote_dialog(GtkButton *button, gpointer data)
         gchar *hash = g_compute_checksum_for_data(G_CHECKSUM_SHA256, der->data, der->len);
         pair_deadline = g_get_monotonic_time() + 300 * G_USEC_PER_SEC;
         pair_attempts = 0;
+
+        tv_discovery_start(ip, hash);
+
         gtk_button_set_label(button, "Stop remote");
         dialog = gtk_message_dialog_new(GTK_WINDOW(window), GTK_DIALOG_DESTROY_WITH_PARENT,
             GTK_MESSAGE_INFO, GTK_BUTTONS_CLOSE, "Pair Modulez Remote");
@@ -444,7 +462,11 @@ static void remote_dialog(GtkButton *button, gpointer data)
         }
         gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dialog),
             "In Modulez Remote, tap Scan QR code, or enter\n\nPlayer address   %s\nPairing code   %.8s-%s\n\nThe code is valid for five minutes and one phone.\nClick the remote button again to disconnect.", ip, hash, remote_secret);
+        tv_pairing_parent = dialog;
         gtk_dialog_run(GTK_DIALOG(dialog));
+        tv_pairing_parent = NULL;
+        tv_clear_pending();
+
         gtk_widget_destroy(dialog);
         g_free(hash); g_byte_array_unref(der);
     }
